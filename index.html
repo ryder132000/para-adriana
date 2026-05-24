@@ -1,0 +1,262 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Para Adriana ❤️</title>
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Great+Vibes&family=Cinzel:wght@400;700&display=swap');
+
+        body {
+            margin: 0; padding: 0;
+            background-color: #000;
+            overflow: hidden;
+            height: 100vh; width: 100vw;
+            user-select: none;
+            cursor: pointer;
+        }
+
+        canvas { display: block; width: 100%; height: 100%; }
+
+        .hint {
+            position: absolute;
+            bottom: 20px;
+            width: 100%;
+            text-align: center;
+            color: rgba(255, 255, 255, 0.4);
+            font-family: 'Cinzel', serif;
+            font-size: 12px;
+            letter-spacing: 2px;
+            pointer-events: none;
+            z-index: 100;
+        }
+    </style>
+</head>
+<body>
+    <div class="hint" id="hint">TOCA LA PANTALLA PARA INICIAR LA MAGIA ❤️</div>
+    <canvas id="canvas"></canvas>
+
+    <audio id="backgroundMusic" loop>
+        <source src="musica.mp3" type="audio/mpeg">
+    </audio>
+
+    <script>
+        const TEXT_LINE1 = "GRACIAS POR TODO";
+        const TEXT_LINE2 = "ADRIANA";
+        const HEART_COLOR = "345";
+
+        const SoundSystem = {
+            ctx: null,
+            bgMusic: document.getElementById('backgroundMusic'),
+            enabled: false,
+
+            init() {
+                if (!this.ctx) {
+                    this.ctx = new (window.AudioContext || window.webkitAudioContext)();
+                    this.enabled = true;
+                }
+                if (this.ctx.state === 'suspended') this.ctx.resume();
+                this.bgMusic.play().catch(() => {});
+            },
+
+            playLaunch() {
+                if (!this.enabled) return;
+                const osc = this.ctx.createOscillator();
+                const gain = this.ctx.createGain();
+                osc.type = 'triangle';
+                osc.frequency.setValueAtTime(100, this.ctx.currentTime);
+                osc.frequency.exponentialRampToValueAtTime(800, this.ctx.currentTime + 1.2);
+                gain.gain.setValueAtTime(0.02, this.ctx.currentTime);
+                gain.gain.exponentialRampToValueAtTime(0.001, this.ctx.currentTime + 1.2);
+                osc.connect(gain);
+                gain.connect(this.ctx.destination);
+                osc.start();
+                osc.stop(this.ctx.currentTime + 1.2);
+            },
+
+            playExplosion() {
+                if (!this.enabled) return;
+                const bufferSize = this.ctx.sampleRate * 0.5;
+                const buffer = this.ctx.createBuffer(1, bufferSize, this.ctx.sampleRate);
+                const data = buffer.getChannelData(0);
+                for (let i = 0; i < bufferSize; i++) data[i] = Math.random() * 2 - 1;
+                const noise = this.ctx.createBufferSource();
+                noise.buffer = buffer;
+                const filter = this.ctx.createBiquadFilter();
+                filter.type = 'lowpass';
+                filter.frequency.setValueAtTime(1000, this.ctx.currentTime);
+                filter.frequency.exponentialRampToValueAtTime(100, this.ctx.currentTime + 0.5);
+                const gain = this.ctx.createGain();
+                gain.gain.setValueAtTime(0.2, this.ctx.currentTime);
+                gain.gain.exponentialRampToValueAtTime(0.001, this.ctx.currentTime + 0.5);
+                noise.connect(filter);
+                filter.connect(gain);
+                gain.connect(this.ctx.destination);
+                noise.start();
+            }
+        };
+
+        const canvas = document.getElementById('canvas');
+        const ctx = canvas.getContext('2d');
+        let cw, ch;
+
+        function resize() {
+            cw = window.innerWidth;
+            ch = window.innerHeight;
+            canvas.width = cw;
+            canvas.height = ch;
+        }
+        window.addEventListener('resize', resize);
+        resize();
+
+        let rockets = [];
+        let particles = [];
+        let activeTexts = []; // Ahora es una lista para manejar múltiples textos
+
+        class Rocket {
+            constructor(startX, startY, targetX, targetY) {
+                this.x = startX;
+                this.y = startY;
+                this.targetX = targetX;
+                this.targetY = targetY;
+                this.speed = 12;
+                this.trail = [];
+                SoundSystem.playLaunch();
+            }
+
+            update() {
+                const dx = this.targetX - this.x;
+                const dy = this.targetY - this.y;
+                const dist = Math.sqrt(dx * dx + dy * dy);
+                if (dist < 10) {
+                    this.explode();
+                    return false;
+                }
+                this.x += (dx / dist) * this.speed;
+                this.y += (dy / dist) * this.speed;
+                this.trail.push({x: this.x, y: this.y});
+                if (this.trail.length > 10) this.trail.shift();
+                return true;
+            }
+
+            draw() {
+                ctx.beginPath();
+                ctx.strokeStyle = '#ffeb3b';
+                ctx.lineWidth = 2;
+                this.trail.forEach((p, i) => {
+                    ctx.globalAlpha = i / this.trail.length;
+                    ctx.lineTo(p.x, p.y);
+                });
+                ctx.stroke();
+            }
+
+            explode() {
+                SoundSystem.playExplosion();
+                createHeart(this.x, this.y);
+            }
+        }
+
+        class Particle {
+            constructor(x, y, angle, force) {
+                this.x = x;
+                this.y = y;
+                const t = angle;
+                const heartX = 16 * Math.pow(Math.sin(t), 3);
+                const heartY = -(13 * Math.cos(t) - 5 * Math.cos(2 * t) - 2 * Math.cos(3 * t) - Math.cos(4 * t));
+                this.vx = heartX * (force * 0.4);
+                this.vy = heartY * (force * 0.4);
+                this.alpha = 1;
+                this.decay = Math.random() * 0.01 + 0.005;
+            }
+
+            update() {
+                this.x += this.vx;
+                this.y += this.vy;
+                this.vx *= 0.95;
+                this.vy *= 0.95;
+                this.vy += 0.05;
+                this.alpha -= this.decay;
+                return this.alpha > 0;
+            }
+
+            draw() {
+                ctx.save();
+                ctx.globalAlpha = this.alpha;
+                ctx.fillStyle = `hsl(${HEART_COLOR}, 100%, 70%)`;
+                ctx.shadowBlur = 10;
+                ctx.shadowColor = `hsl(${HEART_COLOR}, 100%, 50%)`;
+                ctx.beginPath();
+                ctx.arc(this.x, this.y, 2, 0, Math.PI * 2);
+                ctx.fill();
+                ctx.restore();
+            }
+        }
+
+        function createHeart(cx, cy) {
+            const count = 380;
+            for (let i = 0; i < count; i++) {
+                const angle = (i / count) * Math.PI * 2;
+                const force = Math.random() * 0.5 + 1;
+                particles.push(new Particle(cx, cy, angle, force));
+            }
+            
+            // CAMBIO CLAVE: El texto ahora guarda las coordenadas de la explosión
+            activeTexts.push({
+                x: cx,
+                y: cy,
+                timer: 80,
+                opacity: 1
+            });
+        }
+
+        function loop() {
+            requestAnimationFrame(loop);
+            ctx.fillStyle = 'rgba(0, 0, 0, 0.2)';
+            ctx.fillRect(0, 0, cw, ch);
+
+            rockets = rockets.filter(r => r.update());
+            rockets.forEach(r => r.draw());
+
+            particles = particles.filter(p => p.update());
+            particles.forEach(p => p.draw());
+
+            // Dibujar cada texto en su posición respectiva
+            activeTexts = activeTexts.filter(t => t.timer > 0);
+            activeTexts.forEach(t => {
+                ctx.save();
+                ctx.textAlign = 'center';
+                ctx.textBaseline = 'middle';
+                ctx.shadowBlur = 25;
+                ctx.shadowColor = '#ff0055';
+                
+                // El texto se desvanece suavemente al final
+                const fade = t.timer < 20 ? t.timer / 20 : 1;
+                ctx.globalAlpha = fade;
+
+                ctx.font = 'bold 22px Cinzel'; // Ajustado un poco el tamaño para que quepa bien
+                ctx.fillStyle = 'white';
+                ctx.fillText(TEXT_LINE1, t.x, t.y - 15);
+                
+                ctx.font = 'bold 38px "Great Vibes"';
+                ctx.fillStyle = '#ff8fa3';
+                ctx.fillText(TEXT_LINE2, t.x, t.y + 30);
+                
+                ctx.restore();
+                t.timer--;
+            });
+        }
+
+        function launch(e) {
+            SoundSystem.init();
+            document.getElementById('hint').style.display = 'none';
+            const x = (e.clientX !== undefined) ? e.clientX : (e.touches[0] ? e.touches[0].clientX : cw / 2);
+            const y = (e.clientY !== undefined) ? e.clientY : (e.touches[0] ? e.touches[0].clientY : ch / 2);
+            rockets.push(new Rocket(Math.random() * cw, ch, x, y));
+        }
+
+        document.addEventListener('mousedown', launch);
+        document.addEventListener('touchstart', launch);
+        loop();
+    </script>
+</body>
+</html>
